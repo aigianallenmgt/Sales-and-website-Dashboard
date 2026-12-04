@@ -3,7 +3,7 @@
 // only activity counts/dates do.
 import type { Snapshot, HsContact } from "@/lib/hubspot/model";
 import type { ContactRow } from "@/lib/types";
-import type { Filter } from "@/lib/filters";
+import type { Filter, FilterField } from "@/lib/filters";
 import { applyFilters, contactValues } from "./entityFilters";
 import { DAY_MS, getIndexes, isReply, isSent } from "./indexes";
 
@@ -24,12 +24,13 @@ export function computeContactRows(
   toMs: number,
   filters: Pick<Filter, "field" | "value">[],
   now = Date.now(),
-): { rows: ContactRow[]; unavailableColumns: (keyof ContactRow)[] } {
+): { rows: ContactRow[]; unavailableColumns: (keyof ContactRow)[]; unaffected: FilterField[] } {
   const ix = getIndexes(s, now);
   const inRange = (ts: number) => ts >= fromMs && ts < toMs;
   const opensReliable = s.emails.length > 0 && s.emails.some((e) => e.opened !== null);
 
-  const rows = filterContacts(s, filters, ix).map((c): ContactRow => {
+  const filtered = applyFilters(s.contacts, contactValues(s, ix), filters);
+  const rows = filtered.items.map((c): ContactRow => {
     const co = c.primaryCompanyId ? ix.companyById.get(c.primaryCompanyId) : undefined;
     const owner = c.ownerId ? ix.ownerById.get(c.ownerId) : undefined;
 
@@ -104,5 +105,5 @@ export function computeContactRows(
   const unavailableColumns: (keyof ContactRow)[] = opensReliable ? [] : ["emailsOpened"];
   // Without readable logged emails these would be misleading zeros → omit them.
   if (!s.emailsAvailable) unavailableColumns.push("emailsSent", "emailsReplied", "lastReply");
-  return { rows, unavailableColumns };
+  return { rows, unavailableColumns, unaffected: filtered.unaffected };
 }

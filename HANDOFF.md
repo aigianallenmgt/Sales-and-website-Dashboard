@@ -19,8 +19,8 @@ against HubSpot. Full brief rules are restated in section 8.
 | 1 | Login, 65/35 layout, header + filters, HubSpot connection, volume measurement, contacts table | **Done** (emails blocked by scope, see below) |
 | 2 | Pipeline KPIs, charts, click-to-filter | **Done** |
 | 3 | Activity per salesperson, Active/Inactive accounts | **Done** |
-| 4 | Website view (GA4) | **Built; waiting on user OK** (GVL GA4 access blocked) |
-| 5 | Marketing email (optional) | Not started |
+| 4 | Website view (GA4) | **Done** (GVL GA4 access blocked, see below) |
+| 5 | Marketing email (optional) | **Built; waiting on user OK** |
 | 6 | README (Vercel, env vars, CNAME), final HANDOFF | Not started |
 
 ### Phase 1 — done so far
@@ -158,6 +158,33 @@ in-memory cache** (stale-while-revalidate), no Cron/Blob needed. Re-measure once
   (`…@allen-mgt-dashboard.iam.gserviceaccount.com`) as **Viewer** on the GVL property, or fix `GA4_PROPERTY_GVL`.
 - NorthStar GA4 holds almost no data yet (4 sessions in 30 days, a single week with data in 12 months).
 
+### Phase 5 — Marketing email (built 2026-12-04)
+- Shown in the Pipeline view's top area, below the pipeline blocks (section "Marketing email").
+- Endpoints (legacy v3, both verified 200 on both accounts; current docs checked 2026-12-04):
+  `GET /marketing/v3/emails?includeStats=true` (per-email `stats.counters`), `GET /marketing/v3/campaigns?properties=hs_name`,
+  `GET /marketing/v3/campaigns/{id}/reports/revenue?attributionModel=LINEAR&startDate&endDate` (one call per campaign).
+  Date-versioned equivalents: `/marketing/emails/2026-09`, `/marketing/campaigns/2026-09/...`.
+- Server: `lib/hubspot/marketing.ts` (email + campaign lists cached 15 min; revenue cached per range),
+  `lib/hubspot/marketingShared.ts` (types, `ATTRIBUTION_MODEL`). API: `GET /api/hubspot/marketing?company=&range=&f=`.
+  UI: `components/MarketingSection.tsx`.
+- Emails counted: type ≠ TICKET_EMAIL, `counters.sent > 0`, `publishedAt` inside the date range. Per-email stats are
+  **lifetime** totals (an automated email keeps sending after its publish date).
+- **CTOR** = `counters.click ÷ counters.open`. These are unique-recipient counts: HubSpot's own ratios match
+  (`openratio = open ÷ delivered`, `clickthroughratio = click ÷ open`), and its help defines those as recipients
+  who opened/clicked. The docs do not state "unique" explicitly; this was verified on live data. KPI = Σclicks ÷ Σopens.
+- **Unsubscribe rate** = `unsubscribed ÷ delivered` (matches HubSpot's `unsubscribedratio`).
+- **Campaign-attributed revenue**: HubSpot campaign revenue report, model **LINEAR** (the API's default and the
+  campaign UI default). Change `ATTRIBUTION_MODEL` to use another model. Per HubSpot KB, revenue attribution needs
+  **Marketing Hub Enterprise** (Professional for the basic campaign revenue report). The API returns 200 with zeros
+  otherwise, so $0 can mean "no attributed deals" or "tier does not support it".
+- Filter: clicking a campaign (revenue bar, or an email's campaign tag) adds a **Campaign** chip. It narrows the
+  emails and KPIs; all other blocks and the table show "Not affected by this filter". Pipeline filters show
+  the same note on the marketing section.
+- Real data: GVL Poly has 2 sent automated emails (Nov 3, 2026; CTOR 68% and 11%, unsubscribe 0.34% / 0.41%),
+  neither linked to a campaign, and 1 campaign with $0 attributed revenue. NorthStar: no sent marketing
+  emails and no campaigns → empty states.
+- Dev helper: `npx tsx scripts/inspect-marketing.ts` prints the stats keys of sent emails (GVL).
+
 ### Still blocked
 - **Logged emails: still 403** on both accounts after the user added the scope (2026-12-04 00:30). HubSpot
   requires one of `sales-email-read`, `crm.schemas.emails.read`, `crm.objects.emails.read`. The token value did
@@ -174,12 +201,16 @@ app/
   api/auth/login|logout/route.ts  session cookie
   api/hubspot/contacts/route.ts   table rows (columnar) for company+range+filters
   api/hubspot/pipeline/route.ts   Pipeline KPIs + charts
+  api/hubspot/marketing/route.ts  Marketing email KPIs + per-email + campaign revenue
+  api/ga4/website|trend/route.ts  Website view (GA4)
 components/
   Dashboard.tsx                   client state: company, view, range, filters; fetches data
   Header.tsx                      logos + three global filters
   FilterBar.tsx                   chips + Clear filters
   ContactsTable.tsx               virtualised sortable/searchable table
   PipelineTop.tsx                 Pipeline KPIs + chart panels
+  MarketingSection.tsx            Marketing email (Phase 5)
+  WebsiteTop.tsx, WebsiteTrend.tsx Website view
   charts/Panel.tsx, BarList.tsx, Funnel.tsx, IndustryPerformance.tsx
 lib/
   companies.ts                    company keys -> env var names
@@ -192,10 +223,13 @@ lib/
   hubspot/cache.ts                15-min in-memory cache (versioned); hubspot/mock.ts synthetic data
   compute/indexes.ts              lookup maps + Active accounts; compute/entityFilters.ts filter mapping
   compute/contacts.ts             table rows; compute/pipeline.ts KPIs/charts
+  hubspot/marketing.ts            marketing emails + campaign revenue; marketingShared.ts types
+  ga4/client.ts, website.ts, shared.ts  GA4 auth + reports
   format.ts                       number/currency formatting
 proxy.ts                          auth gate (Next 16 "proxy" = middleware)
 scripts/measure-volume.ts         record counts per object (+ --full download timing)
 scripts/inspect-pipeline.ts       dev helper: pipelines, stage-date coverage, deal types, lists
+scripts/check-ga4.ts, inspect-marketing.ts  dev helpers
 public/logos/                     allen-mgt.*, gvl-poly.*, northstar.* (user supplies)
 ```
 
@@ -257,7 +291,8 @@ See `.env.example`. Local values go in `.env.local` (git-ignored).
 crm.objects.contacts.read, crm.objects.companies.read, crm.objects.deals.read, crm.objects.owners.read,
 crm.schemas.contacts.read, crm.schemas.companies.read, crm.schemas.deals.read, sales-email-read (logged
 emails), crm.objects.calls.read / crm.objects.emails.read if offered in the UI, crm.lists.read (Phase 2),
-settings.users.read (Phase 3; verified working). Phase 5 (marketing email) scopes TBD.
+settings.users.read (Phase 3; verified working). Phase 5: marketing.email.read (or `content`),
+marketing.campaigns.read, marketing.campaigns.revenue.read (the three endpoints already return 200 on both accounts).
 
 ## 7. Run & test locally
 ```

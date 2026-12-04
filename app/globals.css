@@ -194,3 +194,15 @@ table.data .sort-ind { color: var(--muted); margin-left: 4px; font-size: 10px; }
 .trend-chart { min-height: 0; height: 100%; }
 .trend-legend { overflow: auto; }
 @media (max-width: 900px) { .trend-body { grid-template-columns: 1fr; } .trend-chart { height: 240px; } }
+
+/* ---------- Phase 5: marketing email ---------- */
+.section { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--grey-200); }
+.chart-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.perf-row.static { cursor: default; }
+.perf-row.static:hover { background: none; border-color: transparent; }
+.email-cell { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.campaign-tag { align-self: flex-start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px;
+  padding: 0 5px; border: 1px solid var(--grey-300); border-radius: 999px; background: #fff; cursor: pointer; color: var(--muted); }
+.campaign-tag:hover { border-color: var(--grey-400); color: var(--text); }
+.campaign-tag.selected { background: #eff6ff; border-color: var(--blue-d); color: var(--text); }
+@media (max-width: 900px) { .chart-grid-2 { grid-template-columns: 1fr; } }

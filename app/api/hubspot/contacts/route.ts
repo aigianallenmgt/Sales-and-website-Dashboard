@@ -18,7 +18,7 @@ export async function GET(req: Request) {
   try {
     const snapshot = await getSnapshot(company);
     const { fromMs, toMs } = resolveRange(rangeFromQuery(p));
-    const { rows, unavailableColumns } = computeContactRows(snapshot, fromMs, toMs, filtersFromParams(p));
+    const { rows, unavailableColumns, unaffected } = computeContactRows(snapshot, fromMs, toMs, filtersFromParams(p));
     const body: ContactsResponse = {
       company: COMPANIES[company].name,
       fetchedAt: snapshot.fetchedAt,
@@ -26,6 +26,7 @@ export async function GET(req: Request) {
       rangeToMs: toMs,
       ...encodeRows(rows),
       unavailableColumns,
+      unaffected,
     };
     return NextResponse.json(body);
   } catch (e) {

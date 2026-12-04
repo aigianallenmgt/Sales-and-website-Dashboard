@@ -11,6 +11,7 @@ export type FilterField =
   | "dealType" // deal dealtype (internal value)
   | "list" // contact list id
   | "accountStatus" // "Active" | "Inactive"
+  | "campaign" // HubSpot marketing campaign id (marketing email section only)
   // Website view (GA4 dimensions)
   | "page" // pagePath
   | "device" // deviceCategory
@@ -28,6 +29,7 @@ export const FILTER_FIELD_LABELS: Record<FilterField, string> = {
   dealType: "Deal type",
   list: "List",
   accountStatus: "Account status",
+  campaign: "Campaign",
   page: "Page",
   device: "Device",
   browser: "Browser",

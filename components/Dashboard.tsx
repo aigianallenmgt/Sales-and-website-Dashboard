@@ -7,6 +7,8 @@ import ContactsTable from "./ContactsTable";
 import FilterBar from "./FilterBar";
 import PipelineTop from "./PipelineTop";
 import WebsiteTop from "./WebsiteTop";
+import MarketingSection from "./MarketingSection";
+import type { MarketingResponse } from "@/lib/hubspot/marketingShared";
 import WebsiteTrend from "./WebsiteTrend";
 import type { WebsiteResponse } from "@/lib/ga4/shared";
 import { DEFAULT_COMPANY, isCompanyKey, type CompanyKey } from "@/lib/companies";
@@ -82,6 +84,7 @@ export default function Dashboard({ logos }: { logos: Logos }) {
   const isPipeline = view === "pipeline";
   const pipeline = useJson<PipelineResponse>(query && isPipeline ? `/api/hubspot/pipeline?${query}` : null, company);
   const contactsRaw = useJson<ContactsResponse>(query && isPipeline ? `/api/hubspot/contacts?${query}` : null, company);
+  const marketing = useJson<MarketingResponse>(query && isPipeline ? `/api/hubspot/marketing?${query}` : null, company);
   const website = useJson<WebsiteResponse>(query && !isPipeline ? `/api/ga4/website?${query}` : null, company);
   const contacts: ContactsData | null = useMemo(() => {
     if (!contactsRaw.data) return null;
@@ -116,6 +119,15 @@ export default function Dashboard({ logos }: { logos: Logos }) {
                 <p className="placeholder">Downloading HubSpot data… the first load after a refresh can take up to a minute.</p>
               )}
               {pipeline.data && <PipelineTop data={pipeline.data} filters={filters} onFilter={onFilter} />}
+              {pipeline.data && (
+                <MarketingSection
+                  data={marketing.data}
+                  error={marketing.error}
+                  loading={marketing.loading}
+                  filters={filters}
+                  onFilter={onFilter}
+                />
+              )}
             </>
           ) : (
             <>
@@ -129,7 +141,13 @@ export default function Dashboard({ logos }: { logos: Logos }) {
         <section className={`bottom-area${contactsRaw.loading && contacts ? " is-reloading" : ""}`} aria-label="Table">
           {view === "pipeline" ? (
             contacts ? (
-              <ContactsTable rows={contacts.rows} unavailableColumns={contacts.unavailableColumns} filters={filters} onFilter={onFilter} />
+              <ContactsTable
+                rows={contacts.rows}
+                unavailableColumns={contacts.unavailableColumns}
+                unaffected={contacts.unaffected}
+                filters={filters}
+                onFilter={onFilter}
+              />
             ) : (
               <p className="placeholder">{contactsRaw.loading ? "Loading contacts…" : contactsRaw.error ? "No data." : ""}</p>
             )

@@ -45,6 +45,8 @@ export interface ContactsResponse {
   data: unknown[][];
   /** Columns the server could not compute reliably (omitted in the UI). */
   unavailableColumns: (keyof ContactRow)[];
+  /** Active filters the table cannot honour. */
+  unaffected: FilterField[];
 }
 
 export interface VolumeResponse {

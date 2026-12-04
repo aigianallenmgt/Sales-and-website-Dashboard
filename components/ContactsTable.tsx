@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ContactRow } from "@/lib/types";
 import type { Filter, FilterField } from "@/lib/filters";
 import { isSelected } from "@/lib/filters";
+import { UnaffectedNote } from "./charts/Panel";
 
 type ColType = "text" | "num" | "money" | "date" | "days";
 
@@ -60,11 +61,12 @@ function formatCell(row: ContactRow, col: Col): React.ReactNode {
 interface Props {
   rows: ContactRow[];
   unavailableColumns: (keyof ContactRow)[];
+  unaffected?: FilterField[];
   filters: Filter[];
   onFilter: (f: Filter) => void;
 }
 
-export default function ContactsTable({ rows, unavailableColumns, filters, onFilter }: Props) {
+export default function ContactsTable({ rows, unavailableColumns, unaffected = [], filters, onFilter }: Props) {
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<{ key: keyof ContactRow; dir: 1 | -1 }>({ key: "name", dir: 1 });
   const [selected, setSelected] = useState<string | null>(null);
@@ -133,6 +135,7 @@ export default function ContactsTable({ rows, unavailableColumns, filters, onFil
         <span className="count">
           {visibleRows.length.toLocaleString("en-US")} contacts
         </span>
+        <UnaffectedNote fields={unaffected} />
       </div>
       <div className="table-scroll" ref={scrollRef} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
         <table className="data">
