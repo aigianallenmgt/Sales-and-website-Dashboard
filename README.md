@@ -43,8 +43,8 @@ The same variables are needed locally (`.env.local`, never committed) and on Ver
 
 | Variable | Required | What to put in it |
 |---|---|---|
-| `DASH_USER` | yes | Login user name |
-| `DASH_PASS` | yes | Login password. Use a long, unique one: this single login protects all the data |
+| `DASH_USERS` | yes, or `DASH_USER`/`DASH_PASS` | Several logins with the same access. A JSON object on one line mapping user name or e-mail to password, e.g. `{"ana@allenmgt.com":"pw1","luis@allenmgt.com":"pw2"}`. User names are case-insensitive |
+| `DASH_USER`, `DASH_PASS` | optional | One extra login (the original single-user setup). Works together with `DASH_USERS` |
 | `SESSION_SECRET` | yes | Random string of 32 characters or more. Signs the session cookie. Changing it signs everyone out |
 | `HUBSPOT_TOKEN_GVL` | yes | GVL Poly HubSpot private-app access token |
 | `HUBSPOT_TOKEN_NORTHSTAR` | yes | NorthStar MedTech HubSpot private-app access token |
@@ -53,6 +53,11 @@ The same variables are needed locally (`.env.local`, never committed) and on Ver
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | for Website view | The full service-account JSON key, pasted on **one line** |
 | `CRON_SECRET` | no | Not used today. Only needed if a Vercel Cron route is added later (`/api/cron/*`) |
 | `HUBSPOT_MOCK` | no | `1` = synthetic data, local development only |
+
+**Managing users.**
+- **To add someone,** add an entry to `DASH_USERS`.
+- **To remove someone,** delete their entry. Their open session stops working on the next request; on Vercel that happens after a redeploy.
+- Use long, unique passwords: there is no limit on login attempts.
 
 Generate a `SESSION_SECRET` in PowerShell:
 
@@ -195,6 +200,7 @@ Use this to serve the dashboard at an address like `dashboard.allenmgt.com`, whe
 - **Security.**
   - The session cookie is httpOnly, `Secure` in production, lasts 7 days and is signed with `SESSION_SECRET`.
   - `proxy.ts` blocks every page and API route without a valid session.
-  - There is no rate limit on login attempts, so use a strong `DASH_PASS`.
+  - Every request checks that the session's user is still configured.
+  - There is no rate limit on login attempts, so use strong passwords.
 - **Logos.** Put `allen-mgt`, `gvl-poly` and `northstar` files (`.svg`, `.png`, `.webp` or `.jpg`) in `public/logos/`, then commit and redeploy. Until then, text placeholders are shown.
 - **HubSpot API versions.** The app uses HubSpot's legacy `v3`/`v4` paths, which are supported until September 2027. See HANDOFF.md before that date.

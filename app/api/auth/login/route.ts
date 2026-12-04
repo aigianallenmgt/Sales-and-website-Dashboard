@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
 import { createSessionToken, safeEqual, SESSION_COOKIE, SESSION_TTL_SECONDS } from "@/lib/session";
+import { loadUsers, normaliseUser } from "@/lib/users";
 
 export async function POST(req: Request) {
-  const user = process.env.DASH_USER;
-  const pass = process.env.DASH_PASS;
-  if (!user || !pass) {
-    return NextResponse.json({ error: "Login is not configured (DASH_USER / DASH_PASS)." }, { status: 500 });
+  const { users, error } = loadUsers();
+  if (error) {
+    console.error(error);
+    return NextResponse.json({ error: "Login is misconfigured (DASH_USERS). Check the server logs." }, { status: 500 });
+  }
+  if (users.size === 0) {
+    return NextResponse.json({ error: "Login is not configured (DASH_USERS or DASH_USER / DASH_PASS)." }, { status: 500 });
   }
 
   let body: { username?: unknown; password?: unknown };
@@ -17,10 +21,10 @@ export async function POST(req: Request) {
   const username = typeof body.username === "string" ? body.username : "";
   const password = typeof body.password === "string" ? body.password : "";
 
-  // Evaluate both comparisons to avoid short-circuit timing differences.
-  const userOk = safeEqual(username, user);
-  const passOk = safeEqual(password, pass);
-  if (!(userOk && passOk)) {
+  // Always run a comparison (against a dummy for unknown users) to keep timing similar.
+  const expected = users.get(normaliseUser(username));
+  const passOk = safeEqual(password, expected ?? "#no-such-user#");
+  if (!(expected !== undefined && passOk)) {
     await new Promise((r) => setTimeout(r, 400)); // slow down guessing
     return NextResponse.json({ error: "Incorrect username or password." }, { status: 401 });
   }

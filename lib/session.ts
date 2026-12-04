@@ -1,6 +1,7 @@
 // Signed session cookie (HS256 JWT via `jose`). Works in both the Edge
 // runtime (middleware) and Node route handlers.
 import { SignJWT, jwtVerify } from "jose";
+import { isKnownUser, normaliseUser } from "./users";
 
 export const SESSION_COOKIE = "dash_session";
 export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
@@ -14,7 +15,7 @@ function secretKey(): Uint8Array {
 }
 
 export async function createSessionToken(username: string): Promise<string> {
-  return new SignJWT({ sub: username })
+  return new SignJWT({ sub: normaliseUser(username) })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${SESSION_TTL_SECONDS}s`)
@@ -24,8 +25,9 @@ export async function createSessionToken(username: string): Promise<string> {
 export async function verifySessionToken(token: string | undefined): Promise<boolean> {
   if (!token) return false;
   try {
-    await jwtVerify(token, secretKey(), { algorithms: ["HS256"] });
-    return true;
+    const { payload } = await jwtVerify(token, secretKey(), { algorithms: ["HS256"] });
+    // A user removed from DASH_USERS / DASH_USER loses access immediately.
+    return typeof payload.sub === "string" && isKnownUser(payload.sub);
   } catch {
     return false;
   }

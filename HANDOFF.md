@@ -197,6 +197,17 @@ in-memory cache** (stale-while-revalidate), no Cron/Blob needed. Re-measure once
 - Not done by me (needs the user's accounts): creating the Vercel project, entering env vars there, DNS record.
   After the first deploy, check: login works, both companies load, Website view loads for NorthStar, logos show.
 
+### After Phase 6 — multiple users (2026-12-04)
+- `lib/users.ts`: users come from `DASH_USERS` (JSON object, user → password) plus the optional
+  `DASH_USER`/`DASH_PASS`. Names are case-insensitive. Everyone has the same access.
+- Login (`app/api/auth/login/route.ts`) looks up the user and compares the password in constant time. An unknown
+  user is compared against a dummy value, and a bad `DASH_USERS` value returns 500 (details in the server log).
+- `verifySessionToken` also checks that the token's user is still configured, so removing a user ends their
+  session immediately.
+- Tested with a script (scratchpad, not committed): several users, case-insensitive e-mail, wrong password,
+  unknown user, removed user's session rejected, malformed JSON, single-user fallback. The existing session
+  still works in the browser.
+
 ### Still blocked (user side)
 - **Logged emails: still 403** on both accounts after the user added the scope (2026-12-04 00:30). HubSpot
   requires one of `sales-email-read`, `crm.schemas.emails.read`, `crm.objects.emails.read`. The token value did
@@ -260,6 +271,7 @@ See `.env.example`. Local values go in `.env.local` (git-ignored).
 | Var | Purpose |
 |---|---|
 | DASH_USER, DASH_PASS | single login |
+| DASH_USERS | several logins, JSON `{"user-or-email":"password"}` on one line (added after Phase 6) |
 | SESSION_SECRET | ≥32 random chars, signs the session cookie |
 | HUBSPOT_TOKEN_GVL, HUBSPOT_TOKEN_NORTHSTAR | private-app tokens (read scopes only) |
 | GA4_PROPERTY_GVL, GA4_PROPERTY_NORTHSTAR | numeric GA4 property IDs (Phase 4) |

@@ -36,7 +36,7 @@ export default function LoginPage() {
       <form className="login-card" onSubmit={onSubmit}>
         <h1>Allen MGT Dashboard</h1>
         <label>
-          Username
+          Username or email
           <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus required />
         </label>
         <label>
