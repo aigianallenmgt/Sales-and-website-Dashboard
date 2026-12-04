@@ -117,6 +117,8 @@ export function mockSnapshot(company: string): Snapshot {
       { id: "1", name: "Mock list A", size: 900, processingType: "DYNAMIC", memberIds: contacts.slice(0, 900).map((c) => c.id) },
       { id: "2", name: "Mock list B", size: 300, processingType: "MANUAL", memberIds: contacts.slice(500, 800).map((c) => c.id) },
     ],
+    salesOwnerIds: owners.slice(0, 3).map((o) => o.id),
+    emailsAvailable: true,
     warnings: ["MOCK DATA — HUBSPOT_MOCK=1"],
   };
 }

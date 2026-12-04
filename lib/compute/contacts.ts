@@ -101,5 +101,8 @@ export function computeContactRows(
     };
   });
 
-  return { rows, unavailableColumns: opensReliable ? [] : ["emailsOpened"] };
+  const unavailableColumns: (keyof ContactRow)[] = opensReliable ? [] : ["emailsOpened"];
+  // Without readable logged emails these would be misleading zeros → omit them.
+  if (!s.emailsAvailable) unavailableColumns.push("emailsSent", "emailsReplied", "lastReply");
+  return { rows, unavailableColumns };
 }

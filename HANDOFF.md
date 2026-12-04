@@ -17,8 +17,8 @@ against HubSpot. Full brief rules are restated in section 8.
 | Phase | Scope | Status |
 |---|---|---|
 | 1 | Login, 65/35 layout, header + filters, HubSpot connection, volume measurement, contacts table | **Done** (emails blocked by scope, see below) |
-| 2 | Pipeline KPIs, charts, click-to-filter | **Built; waiting on user OK** |
-| 3 | Activity per salesperson, Active/Inactive accounts | Not started |
+| 2 | Pipeline KPIs, charts, click-to-filter | **Done** |
+| 3 | Activity per salesperson, Active/Inactive accounts | **Built; waiting on user OK** |
 | 4 | Website view (GA4) | Not started |
 | 5 | Marketing email (optional) | Not started |
 | 6 | README (Vercel, env vars, CNAME), final HANDOFF | Not started |
@@ -113,11 +113,32 @@ in-memory cache** (stale-while-revalidate), no Cron/Blob needed. Re-measure once
   faded siblings, "Not affected" notes, table follows filters, company switch clears filters, 65/35 split with no
   page scroll at 1440×900, `next build` passes.
 
+### Phase 3 — Activity & accounts (built 2026-12-04)
+- **Sales users:** `seatNames` is only returned by the date-versioned Users API `GET /settings/users/2026-09`
+  (`/settings/v3/users` omits it). Observed values: `sales-enterprise`, `core`, `partner`, `view-only`.
+  Sales seat = any `sales-*`. Owner ↔ user via `owner.userId`. Stored as `Snapshot.salesOwnerIds`
+  (null if the Users API fails → panel falls back to all active owners and says so).
+  GVL sales users: Melissa Ham, Jason Cargill. NorthStar: David Sonderby, Brad Knight, Jason Cargill, Gian Nardulli.
+- **Activity per salesperson** (`PipelineResponse.activity`, `components/charts/SalesActivity.tsx`): per Sales
+  user, in the date range, by engagement owner: emails sent (logged `EMAIL` direction), connected / unconnected /
+  unknown-outcome calls (inbound + outbound). Filters: owner = engagement owner (own concept → faded siblings);
+  all other fields apply through the engagement's associated contacts. Full-width panel at the bottom of the grid.
+- **Active vs Inactive accounts** (`PipelineResponse.accounts`, `AccountsKpi` in `PipelineTop.tsx`): companies,
+  last 90 days counted from today, independent of the date range (`lib/compute/indexes.ts`). Active = ≥1
+  associated contact (any association) with a logged incoming email or a connected call in that window. Both
+  values clickable (`accountStatus` filter).
+- **Emails unavailable handling:** `Snapshot.emailsAvailable=false` when the emails download fails → table omits
+  Emails sent / Emails replied / Last reply columns, activity shows "N/A" for emails, accounts KPI says
+  "calls only". These come back automatically once the scope works (cache refresh ≤15 min).
+- Tested on real data: GVL year → Melissa Ham 42 connected / 37 unconnected / 444 unknown calls; Active 9 /
+  Inactive 1,351 companies; Active filter → 22 contacts, deal KPIs and activity narrow, Inactive fades.
+  NorthStar: Active 4 / Inactive 638 unchanged between 30d and year (range-independent, as specified).
+
 ### Still blocked
 - **Logged emails: still 403** on both accounts after the user added the scope (2026-12-04 00:30). HubSpot
   requires one of `sales-email-read`, `crm.schemas.emails.read`, `crm.objects.emails.read`. The token value did
   not change (expected for private apps), so the scope change was probably not saved/committed in the private app.
-  Until fixed: emails sent/replied = 0, Active accounts rely on connected calls only.
+  Re-checked after Phase 3: still 403 on both. Until fixed, email columns are omitted and Active accounts rely on connected calls only.
 
 ## 3. Architecture & file map
 
@@ -212,7 +233,7 @@ See `.env.example`. Local values go in `.env.local` (git-ignored).
 crm.objects.contacts.read, crm.objects.companies.read, crm.objects.deals.read, crm.objects.owners.read,
 crm.schemas.contacts.read, crm.schemas.companies.read, crm.schemas.deals.read, sales-email-read (logged
 emails), crm.objects.calls.read / crm.objects.emails.read if offered in the UI, crm.lists.read (Phase 2),
-settings.users.read (Phase 3). Phase 5 (marketing email) scopes TBD.
+settings.users.read (Phase 3; verified working). Phase 5 (marketing email) scopes TBD.
 
 ## 7. Run & test locally
 ```

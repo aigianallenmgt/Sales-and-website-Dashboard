@@ -7,7 +7,7 @@ import { buildSnapshot } from "./snapshot";
 
 export const CACHE_TTL_MS = 15 * 60 * 1000;
 /** Bump when the Snapshot shape changes so dev hot-reloads don't serve an old shape. */
-const SNAPSHOT_SCHEMA = 2;
+const SNAPSHOT_SCHEMA = 3;
 
 interface Entry {
   schema?: number;

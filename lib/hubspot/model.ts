@@ -111,6 +111,10 @@ export interface Snapshot {
   calls: HsCall[];
   /** Contact lists (segments) with memberships. */
   lists: HsList[];
+  /** Owner ids of users holding a Sales seat (seatNames "sales-*"); null = Users API unavailable. */
+  salesOwnerIds: string[] | null;
+  /** False when logged emails could not be read (e.g. missing scope). */
+  emailsAvailable: boolean;
   /** Notes about data that could not be loaded (missing scopes etc.). */
   warnings: string[];
 }

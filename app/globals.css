@@ -154,3 +154,22 @@ table.data .sort-ind { color: var(--muted); margin-left: 4px; font-size: 10px; }
   .top-area { overflow: visible; }
   .bottom-area { height: 70vh; }
 }
+
+/* ---------- Phase 3: activity + accounts ---------- */
+.chart-panel.span-all { grid-column: 1 / -1; height: auto; min-height: 140px; max-height: 300px; }
+.activity-head, .activity-row { display: grid; grid-template-columns: minmax(120px, 18%) repeat(4, minmax(0, 1fr)); gap: 10px; align-items: center; }
+.activity-head { font-size: 11px; color: var(--muted); padding: 0 5px 4px; }
+.activity-row { width: 100%; padding: 3px 4px; border: 1px solid transparent; border-radius: 4px; background: none; cursor: pointer; text-align: left; }
+.activity-row:hover { background: var(--grey-50); border-color: var(--grey-200); }
+.activity-row.selected { background: #eff6ff; border-color: var(--blue-d); }
+.activity-row.faded .barlist-label, .activity-row.faded .barlist-value { color: var(--grey-400); }
+.legend { display: inline-flex; align-items: center; gap: 5px; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; border: 1px solid; flex: 0 0 auto; }
+.kpi-wide { grid-column: span 2; }
+.acct-row { display: flex; gap: 8px; margin-top: 4px; }
+.acct { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid var(--grey-200); border-radius: 6px; background: #fff; cursor: pointer; }
+.acct:hover { border-color: var(--grey-400); }
+.acct.selected { background: #eff6ff; border-color: var(--blue-d); }
+.acct.faded .acct-label, .acct.faded .acct-value { color: var(--grey-400); }
+.acct-value { font-size: 18px; font-weight: 700; }
+@media (max-width: 900px) { .kpi-wide { grid-column: auto; } .activity-head, .activity-row { grid-template-columns: 90px repeat(4, minmax(0, 1fr)); gap: 4px; } }

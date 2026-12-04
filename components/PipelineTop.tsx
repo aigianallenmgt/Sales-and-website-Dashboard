@@ -1,12 +1,13 @@
 "use client";
 
-import type { Filter } from "@/lib/filters";
+import { isSelected, type Filter } from "@/lib/filters";
 import { fmtDays, fmtInt, fmtMoneyCompact, fmtPct } from "@/lib/format";
 import type { Kpi, PipelineResponse } from "@/lib/types";
 import Panel, { UnaffectedNote } from "./charts/Panel";
 import BarList from "./charts/BarList";
 import Funnel from "./charts/Funnel";
 import IndustryPerformance from "./charts/IndustryPerformance";
+import SalesActivity from "./charts/SalesActivity";
 
 function KpiCard({ label, kpi, format }: { label: string; kpi: Kpi; format: (v: number | null) => string }) {
   return (
@@ -15,6 +16,40 @@ function KpiCard({ label, kpi, format }: { label: string; kpi: Kpi; format: (v: 
       <div className="kpi-value">{format(kpi.value)}</div>
       {kpi.sub && <div className="kpi-sub">{kpi.sub}</div>}
       <UnaffectedNote fields={kpi.unaffected} />
+    </div>
+  );
+}
+
+/** Active vs Inactive accounts: both values clickable (accountStatus filter). Last 90 days from today. */
+function AccountsKpi({ data, filters, onFilter }: { data: PipelineResponse["accounts"]; filters: Filter[]; onFilter: (f: Filter) => void }) {
+  const anySel = filters.some((f) => f.field === "accountStatus");
+  const item = (value: "Active" | "Inactive", n: number, color: "green" | "red") => {
+    const sel = isSelected(filters, "accountStatus", value);
+    const faded = anySel && !sel;
+    return (
+      <button
+        className={`acct${sel ? " selected" : ""}${faded ? " faded" : ""}`}
+        onClick={() => onFilter({ field: "accountStatus", value, label: value })}
+        title={`${value} accounts: ${n}`}
+      >
+        <span className={`swatch c-${faded ? "grey" : color}`} />
+        <span className="acct-label">{value}</span>
+        <span className="acct-value">{fmtInt(n)}</span>
+      </button>
+    );
+  };
+  return (
+    <div className="kpi kpi-wide">
+      <div className="kpi-label">Active vs Inactive accounts · Last 90 days</div>
+      <div className="acct-row">
+        {item("Active", data.data.active, "green")}
+        {item("Inactive", data.data.inactive, "red")}
+      </div>
+      <div className="kpi-sub">
+        Active = a contact replied to an email or had a connected call
+        {!data.emailsAvailable && " · email replies unavailable (missing scope): calls only"}
+      </div>
+      <UnaffectedNote fields={data.unaffected} />
     </div>
   );
 }
@@ -38,6 +73,7 @@ export default function PipelineTop({ data, filters, onFilter }: Props) {
         <KpiCard label="Sales velocity" kpi={k.salesVelocityDays} format={fmtDays} />
         <KpiCard label="Avg deal size · New Business" kpi={k.avgDealNew} format={fmtMoneyCompact} />
         <KpiCard label="Avg deal size · Existing Business" kpi={k.avgDealExisting} format={fmtMoneyCompact} />
+        <AccountsKpi data={data.accounts} filters={filters} onFilter={onFilter} />
       </div>
 
       <div className="chart-grid">
@@ -69,6 +105,14 @@ export default function PipelineTop({ data, filters, onFilter }: Props) {
             color="green"
             empty="No contact lists (or the crm.lists.read scope is missing)."
           />
+        </Panel>
+        <Panel
+          className="span-all"
+          title="Activity per salesperson"
+          subtitle={`Logged emails and calls in range · ${data.activity.salesSeatsAvailable ? "users with a Sales seat" : "all owners (Sales seats unavailable)"}`}
+          unaffected={data.activity.unaffected}
+        >
+          <SalesActivity rows={data.activity.data} emailsAvailable={data.activity.emailsAvailable} filters={filters} onFilter={onFilter} />
         </Panel>
       </div>
     </>

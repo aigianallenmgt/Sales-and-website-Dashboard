@@ -109,6 +109,15 @@ export interface IndustryPerformance {
   wonRevenue: number;
 }
 
+export interface ActivityRow {
+  ownerId: string;
+  label: string;
+  emailsSent: number;
+  connected: number;
+  unconnected: number;
+  unknown: number;
+}
+
 export interface PipelineResponse {
   fetchedAt: string;
   rangeFromMs: number;
@@ -129,5 +138,9 @@ export interface PipelineResponse {
   contactsByOwner: Block<BarItem[]>;
   industryPerformance: Block<IndustryPerformance[]>;
   lists: Block<BarItem[]>;
+  /** Per salesperson (Sales seat), activity in the date range. */
+  activity: Block<ActivityRow[]> & { emailsAvailable: boolean; salesSeatsAvailable: boolean };
+  /** Companies Active / Inactive — last 90 days from today, independent of the date range. */
+  accounts: Block<{ active: number; inactive: number }> & { emailsAvailable: boolean };
   warnings: string[];
 }

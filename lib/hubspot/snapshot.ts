@@ -276,13 +276,33 @@ async function fetchContactLists(hs: HubSpotClient): Promise<HsList[]> {
   );
 }
 
+/**
+ * User ids holding a Sales seat. seatNames is only returned by the date-versioned
+ * Users API (/settings/users/2026-09), not by /settings/v3/users. Scope: settings.users.read.
+ * Observed values: "sales-enterprise", "core", "partner", "view-only" → Sales = "sales-*".
+ */
+async function fetchSalesUserIds(hs: HubSpotClient): Promise<string[]> {
+  const ids: string[] = [];
+  let after: string | undefined;
+  do {
+    const q = new URLSearchParams({ limit: "100" });
+    if (after) q.set("after", after);
+    const page = await hs.request<{ results: { id: string; seatNames?: string[] }[]; paging?: { next?: { after: string } } }>(
+      `/settings/users/2026-09?${q}`,
+    );
+    for (const u of page.results) if ((u.seatNames ?? []).some((n) => /^sales/i.test(n))) ids.push(String(u.id));
+    after = page.paging?.next?.after;
+  } while (after);
+  return ids;
+}
+
 export async function buildSnapshot(company: CompanyKey): Promise<Snapshot> {
   const started = Date.now();
   const hs = new HubSpotClient(hubspotToken(company));
   const warnings: string[] = [];
 
   // Metadata first (small, needed to know which date-entered properties to request).
-  const [owners, pipelines, leadStatus, industry, lifecycle, dealtype, dispositions] = await Promise.all([
+  const [owners, pipelines, leadStatus, industry, lifecycle, dealtype, dispositions, salesUserIds] = await Promise.all([
     optional(warnings, "Owners", [] as HsOwner[], () => fetchOwners(hs)),
     fetchPipelines(hs),
     optional(warnings, "Lead Status labels", {}, () => propertyLabels(hs, "contacts", "hs_lead_status")),
@@ -292,6 +312,7 @@ export async function buildSnapshot(company: CompanyKey): Promise<Snapshot> {
     optional(warnings, "Call outcomes", [] as { id: string; label: string }[], () =>
       hs.request<{ id: string; label: string }[]>(`/calling/v1/dispositions`),
     ),
+    optional(warnings, "Sales seats (Users API)", null as string[] | null, () => fetchSalesUserIds(hs)),
   ]);
   // Default outcome GUIDs (HubSpot calls guide) as fallback; account values override.
   const dispositionLabel = new Map<string, string>(Object.entries(DEFAULT_CALL_OUTCOMES));
@@ -299,6 +320,7 @@ export async function buildSnapshot(company: CompanyKey): Promise<Snapshot> {
   const stageIds = pipelines.flatMap((p) => p.stages.map((s) => s.id));
   const dateEnteredProps = stageIds.map((id) => `hs_v2_date_entered_${id}`);
 
+  const warningsBeforeEmails = warnings.length;
   const [rawContacts, rawCompanies, rawDeals, rawEmails, rawCalls, lists] = await Promise.all([
     listAll(hs, "contacts", ["firstname", "lastname", "email", "hubspot_owner_id", "hs_lead_status", "lifecyclestage", "createdate"]),
     listAll(hs, "companies", ["name", "industry", "hubspot_owner_id"]),
@@ -423,6 +445,8 @@ export async function buildSnapshot(company: CompanyKey): Promise<Snapshot> {
     emails,
     calls,
     lists,
+    salesOwnerIds: salesUserIds ? owners.filter((o) => o.userId && salesUserIds.includes(o.userId)).map((o) => o.id) : null,
+    emailsAvailable: !warnings.slice(warningsBeforeEmails).some((w) => w.startsWith("Logged emails")),
     warnings,
   };
 }

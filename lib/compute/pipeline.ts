@@ -1,9 +1,9 @@
 // Pipeline-view KPIs and charts, computed server-side from the snapshot.
 import type { HsDeal, Snapshot } from "@/lib/hubspot/model";
 import type { Filter, FilterField } from "@/lib/filters";
-import type { BarItem, FunnelPipeline, IndustryPerformance, Kpi, PipelineResponse } from "@/lib/types";
-import { applyFilters, companyValues, contactValues, dealValues } from "./entityFilters";
-import { DAY_MS, getIndexes, type Indexes } from "./indexes";
+import type { ActivityRow, BarItem, FunnelPipeline, IndustryPerformance, Kpi, PipelineResponse } from "@/lib/types";
+import { applyFilters, companyValues, contactValues, dealValues, engagementValues } from "./entityFilters";
+import { DAY_MS, getIndexes, isSent, type Indexes } from "./indexes";
 
 type F = Pick<Filter, "field" | "value">[];
 
@@ -173,6 +173,32 @@ export function computePipeline(s: Snapshot, fromMs: number, toMs: number, filte
     }))
     .sort((a, b) => b.count - a.count);
 
+  // ---------- Activity per salesperson (Sales seat users; in range) ----------
+  // Grouped by the engagement owner; excludes its own concept (owner) so other
+  // salespeople fade instead of disappearing.
+  const ev = engagementValues(s, ix);
+  const fEmails = applyFilters(s.emails.filter((e) => isSent(e) && inRange(e.ts)), ev, filters, "owner");
+  const fCalls = applyFilters(s.calls.filter((c) => inRange(c.ts)), ev, filters, "owner");
+  const salesIds = s.salesOwnerIds ?? s.owners.filter((o) => !o.archived).map((o) => o.id);
+  const act = new Map<string, ActivityRow>(
+    salesIds.map((id) => [id, { ownerId: id, label: ix.ownerById.get(id)?.name ?? `Owner ${id}`, emailsSent: 0, connected: 0, unconnected: 0, unknown: 0 }]),
+  );
+  for (const e of fEmails.items) {
+    const r = e.ownerId ? act.get(e.ownerId) : undefined;
+    if (r) r.emailsSent++;
+  }
+  for (const c of fCalls.items) {
+    const r = c.ownerId ? act.get(c.ownerId) : undefined;
+    if (r) r[c.outcome]++;
+  }
+  const activity = [...act.values()].sort(
+    (a, b) => b.emailsSent + b.connected + b.unconnected + b.unknown - (a.emailsSent + a.connected + a.unconnected + a.unknown) || a.label.localeCompare(b.label),
+  );
+
+  // ---------- Active vs Inactive accounts (last 90 days from today) ----------
+  const acc = applyFilters(s.companies, cov, filters, "accountStatus");
+  const active = acc.items.filter((c) => ix.activeCompanyIds.has(c.id)).length;
+
   return {
     fetchedAt: s.fetchedAt,
     rangeFromMs: fromMs,
@@ -184,6 +210,13 @@ export function computePipeline(s: Snapshot, fromMs: number, toMs: number, filte
     contactsByOwner: { data: contactsByOwner, unaffected: cOwner.unaffected },
     industryPerformance: { data: industryPerformance, unaffected: pDeals.unaffected },
     lists: { data: lists, unaffected: cList.unaffected },
+    activity: {
+      data: activity,
+      unaffected: [...new Set([...fEmails.unaffected, ...fCalls.unaffected])],
+      emailsAvailable: s.emailsAvailable,
+      salesSeatsAvailable: s.salesOwnerIds !== null,
+    },
+    accounts: { data: { active, inactive: acc.items.length - active }, unaffected: acc.unaffected, emailsAvailable: s.emailsAvailable },
     warnings: s.warnings,
   };
 }

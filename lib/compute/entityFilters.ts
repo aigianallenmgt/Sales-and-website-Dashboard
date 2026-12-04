@@ -90,6 +90,16 @@ export function dealValues(_s: Snapshot, ix: Indexes): ValueFn<HsDeal> {
   };
 }
 
+/** Logged emails/calls: owner = engagement owner; other fields through associated contacts. */
+export function engagementValues(s: Snapshot, ix: Indexes): ValueFn<{ ownerId: string | null; contactIds: string[] }> {
+  const cv = contactValues(s, ix);
+  return (e, field) => {
+    if (field === "owner") return [e.ownerId ?? ""];
+    const contacts = e.contactIds.map((id) => ix.contactById.get(id)).filter((c): c is HsContact => !!c);
+    return orEmpty(contacts.flatMap((c) => cv(c, field) ?? []));
+  };
+}
+
 export interface Filtered<T> {
   items: T[];
   /** Filter fields present but not honoured by this entity type. */
