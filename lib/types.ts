@@ -39,7 +39,9 @@ export interface ContactsResponse {
   fetchedAt: string;
   rangeFromMs: number;
   rangeToMs: number;
-  rows: ContactRow[];
+  /** Compact wire format (Vercel caps responses at 4.5 MB): row i = data[i][j] for key columns[j]. */
+  columns: (keyof ContactRow)[];
+  data: unknown[][];
   /** Columns the server could not compute reliably (omitted in the UI). */
   unavailableColumns: (keyof ContactRow)[];
 }
@@ -49,4 +51,13 @@ export interface VolumeResponse {
   measuredAt: string;
   counts: Record<string, number | null>;
   errors: Record<string, string>;
+}
+
+export function encodeRows(rows: ContactRow[]): { columns: (keyof ContactRow)[]; data: unknown[][] } {
+  const columns = (rows[0] ? Object.keys(rows[0]) : []) as (keyof ContactRow)[];
+  return { columns, data: rows.map((r) => columns.map((c) => r[c])) };
+}
+
+export function decodeRows(columns: (keyof ContactRow)[], data: unknown[][]): ContactRow[] {
+  return data.map((arr) => Object.fromEntries(columns.map((c, j) => [c, arr[j]])) as unknown as ContactRow);
 }

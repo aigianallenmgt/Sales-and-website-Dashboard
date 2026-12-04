@@ -98,6 +98,38 @@ async function propertyLabels(hs: HubSpotClient, objectType: string, name: strin
   return Object.fromEntries((p.options ?? []).map((o) => [o.value, o.label]));
 }
 
+/**
+ * HubSpot's original default Lead Status options. Records can still hold these
+ * values after the dropdown was customised; they then have no current label.
+ */
+export const LEGACY_LEAD_STATUS_LABELS: Record<string, string> = {
+  NEW: "New",
+  OPEN: "Open",
+  IN_PROGRESS: "In Progress",
+  OPEN_DEAL: "Open Deal",
+  UNQUALIFIED: "Unqualified",
+  ATTEMPTED_TO_CONTACT: "Attempted to Contact",
+  CONNECTED: "Connected",
+  BAD_TIMING: "Bad Timing",
+};
+
+const normKey = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/**
+ * Maps a stored enum value to the dropdown option it corresponds to, ignoring
+ * case/spaces/punctuation ("Qualified" → "QUALIFIED"). Unknown values pass through.
+ */
+export function enumNormalizer(labels: Record<string, string>): (v: string | null | undefined) => string | null {
+  const byKey = new Map<string, string>();
+  for (const value of Object.keys(labels)) byKey.set(normKey(value), value);
+  for (const [value, label] of Object.entries(labels)) if (!byKey.has(normKey(label))) byKey.set(normKey(label), value);
+  return (v) => {
+    if (!v) return null;
+    if (v in labels) return v;
+    return byKey.get(normKey(v)) ?? v;
+  };
+}
+
 async function fetchOwners(hs: HubSpotClient): Promise<HsOwner[]> {
   const out: HsOwner[] = [];
   for (const archived of [false, true]) {
@@ -240,6 +272,17 @@ export async function buildSnapshot(company: CompanyKey): Promise<Snapshot> {
     ),
   ]);
 
+  // Canonicalise enum values to dropdown options; keep labels for legacy Lead Status values.
+  const normLead = enumNormalizer(leadStatus);
+  const normIndustry = enumNormalizer(industry);
+  const normLifecycle = enumNormalizer(lifecycle);
+  const normDealtype = enumNormalizer(dealtype);
+  const leadStatusLabels: Record<string, string> = { ...leadStatus };
+  for (const c of rawContacts) {
+    const v = normLead(c.properties.hs_lead_status);
+    if (v && !(v in leadStatusLabels) && LEGACY_LEAD_STATUS_LABELS[v]) leadStatusLabels[v] = LEGACY_LEAD_STATUS_LABELS[v];
+  }
+
   const assoc = await fetchContactCompanyAssociations(
     hs,
     rawContacts.map((c) => c.id),
@@ -253,8 +296,8 @@ export async function buildSnapshot(company: CompanyKey): Promise<Snapshot> {
       lastname: c.properties.lastname ?? null,
       email: c.properties.email ?? null,
       ownerId: c.properties.hubspot_owner_id || null,
-      leadStatus: c.properties.hs_lead_status || null,
-      lifecycle: c.properties.lifecyclestage || null,
+      leadStatus: normLead(c.properties.hs_lead_status),
+      lifecycle: normLifecycle(c.properties.lifecyclestage),
       createdate: c.properties.createdate ?? null,
       primaryCompanyId: a?.primary ?? null,
       companyIds: a?.all ?? [],
@@ -264,7 +307,7 @@ export async function buildSnapshot(company: CompanyKey): Promise<Snapshot> {
   const companies: HsCompany[] = rawCompanies.map((c) => ({
     id: c.id,
     name: c.properties.name ?? null,
-    industry: c.properties.industry || null,
+    industry: normIndustry(c.properties.industry),
     ownerId: c.properties.hubspot_owner_id || null,
   }));
 
@@ -280,7 +323,7 @@ export async function buildSnapshot(company: CompanyKey): Promise<Snapshot> {
       amount: num(d.properties.amount),
       pipelineId: d.properties.pipeline || null,
       stageId: d.properties.dealstage || null,
-      dealtype: d.properties.dealtype || null,
+      dealtype: normDealtype(d.properties.dealtype),
       createdate: d.properties.createdate ?? null,
       closedate: d.properties.closedate ?? null,
       ownerId: d.properties.hubspot_owner_id || null,
@@ -320,7 +363,7 @@ export async function buildSnapshot(company: CompanyKey): Promise<Snapshot> {
     requestCount: hs.requestCount,
     owners,
     pipelines,
-    labels: { leadStatus, industry, lifecycle, dealtype },
+    labels: { leadStatus: leadStatusLabels, industry, lifecycle, dealtype },
     contacts,
     companies,
     deals,

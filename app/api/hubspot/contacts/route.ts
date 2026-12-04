@@ -4,7 +4,7 @@ import { rangeFromQuery, resolveRange } from "@/lib/range";
 import { filtersFromParams } from "@/lib/filters";
 import { getSnapshot } from "@/lib/hubspot/cache";
 import { computeContactRows } from "@/lib/compute/contacts";
-import type { ContactsResponse } from "@/lib/types";
+import { encodeRows, type ContactsResponse } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,7 +24,7 @@ export async function GET(req: Request) {
       fetchedAt: snapshot.fetchedAt,
       rangeFromMs: fromMs,
       rangeToMs: toMs,
-      rows,
+      ...encodeRows(rows),
       unavailableColumns,
     };
     return NextResponse.json(body);

@@ -16,7 +16,7 @@ against HubSpot. Full brief rules are restated in section 8.
 
 | Phase | Scope | Status |
 |---|---|---|
-| 1 | Login, 65/35 layout, header + filters, HubSpot connection, volume measurement, contacts table | **In progress** |
+| 1 | Login, 65/35 layout, header + filters, HubSpot connection, volume measurement, contacts table | **Built; waiting on email scope + user OK** |
 | 2 | Pipeline KPIs, charts, click-to-filter | Not started |
 | 3 | Activity per salesperson, Active/Inactive accounts | Not started |
 | 4 | Website view (GA4) | Not started |
@@ -47,10 +47,37 @@ against HubSpot. Full brief rules are restated in section 8.
   table render (3,900 rows, virtualised), sticky header/first column, sort, search, industry filter chip,
   "Emails opened" column omitted, `next build` passes.
 
+### Volume measurement (2026-12-04, `npm run measure -- --full`)
+
+| Object | GVL Poly | NorthStar MedTech |
+|---|---|---|
+| Contacts | 3,975 (3,857 with Primary company) | 4,001 (3,868 with Primary company) |
+| Companies | 1,360 | 642 |
+| Deals | 46 | 204 |
+| Logged calls | 754 | 67 |
+| Logged emails | blocked: missing scope | blocked: missing scope |
+| Meetings / notes / tasks (not used) | 315 / 408 / 1,089 | 29 / 375 / 258 |
+| Owners (active / incl. archived) | 8 / 21 | 7 / 9 |
+| Full download | 12.3 s, 77 requests, 1.3 MB | 13.5 s, 68 requests, 1.2 MB |
+
+**Decision:** a full download fits easily within a Vercel function (300 s max on Hobby) → **15-minute
+in-memory cache** (stale-while-revalidate), no Cron/Blob needed. Re-measure once emails are readable.
+
 ### Phase 1 — waiting on the user
-- Real HubSpot tokens in `.env.local`, then `npm run measure -- --full` for both accounts to record volumes
-  and download time → decide 15-min cache (fits in a Vercel function) vs Cron + Blob snapshot.
-  **Record the measured numbers here.**
+- Add scope **`sales-email-read`** (or `crm.objects.emails.read`) to both private apps; HubSpot's 403 lists
+  `sales-email-read`, `crm.schemas.emails.read`, `crm.objects.emails.read` as alternatives. Then re-run
+  `npm run measure -- --full` and record the email volume above.
+
+### Real-data findings
+- Call outcomes: most calls have **no outcome** (GVL 635/754, NorthStar 54/67) → "Unknown outcome".
+  Custom outcomes seen: "Follow-up Required" (10), "Meeting Booked" (1) → currently Unknown.
+- Lead Status: the dropdowns hold custom options (Target … Win, Legacy, Loss/…), but almost all contacts
+  carry HubSpot's **old default values** no longer in the dropdown (GVL: New 935, Attempted to Contact 746,
+  In Progress 77 …; only 1 contact on a new status; NorthStar: 7 on new statuses). These show HubSpot's
+  original default labels (`LEGACY_LEAD_STATUS_LABELS`). Enum values are matched to dropdown options
+  ignoring case/punctuation (`enumNormalizer`).
+- Contacts API payload is columnar (`columns` + `data`) to stay far below Vercel's 4.5 MB response cap
+  (≈1.1 MB per account).
 
 ## 3. Architecture & file map
 

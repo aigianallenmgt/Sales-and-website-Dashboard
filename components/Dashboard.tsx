@@ -7,7 +7,9 @@ import FilterBar from "./FilterBar";
 import { DEFAULT_COMPANY, isCompanyKey, type CompanyKey } from "@/lib/companies";
 import { rangeFromQuery, rangeToQuery, type RangeState } from "@/lib/range";
 import { filtersToParams, toggleFilter, type Filter } from "@/lib/filters";
-import type { ContactsResponse } from "@/lib/types";
+import { decodeRows, type ContactRow, type ContactsResponse } from "@/lib/types";
+
+type ContactsData = Omit<ContactsResponse, "columns" | "data"> & { rows: ContactRow[] };
 
 interface UrlState {
   company: CompanyKey;
@@ -34,7 +36,7 @@ export default function Dashboard({ logos }: { logos: Logos }) {
   const [filters, setFilters] = useState<Filter[]>([]);
   const [hydrated, setHydrated] = useState(false);
 
-  const [data, setData] = useState<ContactsResponse | null>(null);
+  const [data, setData] = useState<ContactsData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -82,7 +84,8 @@ export default function Dashboard({ logos }: { logos: Logos }) {
         }
         const body = await res.json();
         if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
-        setData(body as ContactsResponse);
+        const { columns, data: d, ...rest } = body as ContactsResponse;
+        setData({ ...rest, rows: decodeRows(columns, d) });
       })
       .catch((e: Error) => {
         if (e.name !== "AbortError") setError(e.message);
