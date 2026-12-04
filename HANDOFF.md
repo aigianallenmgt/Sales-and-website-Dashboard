@@ -18,8 +18,8 @@ against HubSpot. Full brief rules are restated in section 8.
 |---|---|---|
 | 1 | Login, 65/35 layout, header + filters, HubSpot connection, volume measurement, contacts table | **Done** (emails blocked by scope, see below) |
 | 2 | Pipeline KPIs, charts, click-to-filter | **Done** |
-| 3 | Activity per salesperson, Active/Inactive accounts | **Built; waiting on user OK** |
-| 4 | Website view (GA4) | Not started |
+| 3 | Activity per salesperson, Active/Inactive accounts | **Done** |
+| 4 | Website view (GA4) | **Built; waiting on user OK** (GVL GA4 access blocked) |
 | 5 | Marketing email (optional) | Not started |
 | 6 | README (Vercel, env vars, CNAME), final HANDOFF | Not started |
 
@@ -133,6 +133,30 @@ in-memory cache** (stale-while-revalidate), no Cron/Blob needed. Re-measure once
 - Tested on real data: GVL year → Melissa Ham 42 connected / 37 unconnected / 444 unknown calls; Active 9 /
   Inactive 1,351 companies; Active filter → 22 contacts, deal KPIs and activity narrow, Inactive fades.
   NorthStar: Active 4 / Inactive 638 unchanged between 30d and year (range-independent, as specified).
+
+### Phase 4 — Website view (built 2026-12-04)
+- GA4 Data API v1beta over REST, no Google SDK: `lib/ga4/client.ts` signs a service-account JWT (RS256, `jose`),
+  exchanges it at `https://oauth2.googleapis.com/token` (scope `analytics.readonly`), calls
+  `POST /v1beta/properties/{id}:batchRunReports` (≤5 reports per call; split automatically).
+- `lib/ga4/website.ts` (server) + `lib/ga4/shared.ts` (constants/types safe for the client).
+  15-min in-memory cache per request key (errors are not cached).
+- API: `GET /api/ga4/website?company=&range=&f=` → KPIs (sessions, totalUsers, screenPageViews, bounceRate
+  [0–1 fraction]) + top-10 pages by pageviews, devices/browsers/sources(sessionSource)/countries by sessions.
+  `GET /api/ga4/trend?company=&metrics=a,b&breakdown=&f=` → weekly series (`isoYearIsoWeek`, Monday labels) for the
+  last 12 months counted from today (never the date range). With a breakdown: top 5 values over the 12 months
+  (rates ranked by visits), one series each, single metric. Without breakdown: several metrics allowed; a
+  percentage metric with an absolute one goes on a right-hand axis.
+- Website filter fields: page, device, browser, source, country (`WEBSITE_FIELDS` in `lib/filters.ts` →
+  GA4 `inListFilter`s AND-ed). Each top chart ignores its own dimension (faded siblings); the trend applies all.
+  **Switching view clears filters** (pipeline and website filters are different concepts).
+- UI: `components/WebsiteTop.tsx`, `components/WebsiteTrend.tsx`, `components/charts/DevicePie.tsx` (Recharts),
+  `components/charts/palette.ts`. Empty dimension values show "(not set)".
+- Dev helper: `npx tsx scripts/check-ga4.ts` tests access + dimension combinations for both properties.
+- Tested (NorthStar): KPIs, all charts, dual axis (Visits + Bounce rate), breakdown by Device, Desktop click
+  filters top charts + trend, Mobile fades. `next build` passes.
+- **GVL Poly GA4: 403 "User does not have sufficient permissions"** → add the service account e-mail
+  (`…@allen-mgt-dashboard.iam.gserviceaccount.com`) as **Viewer** on the GVL property, or fix `GA4_PROPERTY_GVL`.
+- NorthStar GA4 holds almost no data yet (4 sessions in 30 days, a single week with data in 12 months).
 
 ### Still blocked
 - **Logged emails: still 403** on both accounts after the user added the scope (2026-12-04 00:30). HubSpot

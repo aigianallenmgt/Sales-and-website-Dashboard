@@ -1,10 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useJson } from "@/lib/useJson";
 import Header, { type Logos, type ViewKey } from "./Header";
 import ContactsTable from "./ContactsTable";
 import FilterBar from "./FilterBar";
 import PipelineTop from "./PipelineTop";
+import WebsiteTop from "./WebsiteTop";
+import WebsiteTrend from "./WebsiteTrend";
+import type { WebsiteResponse } from "@/lib/ga4/shared";
 import { DEFAULT_COMPANY, isCompanyKey, type CompanyKey } from "@/lib/companies";
 import { rangeFromQuery, rangeToQuery, type RangeState } from "@/lib/range";
 import { filtersToParams, toggleFilter, type Filter } from "@/lib/filters";
@@ -27,43 +31,6 @@ function readUrl(): UrlState {
     view: v === "website" ? "website" : "pipeline",
     range: rangeFromQuery(p),
   };
-}
-
-/**
- * Fetch JSON for a URL (null = don't fetch). Keeps the previous data while reloading,
- * except when `resetKey` (the company) changes: then data is cleared so two companies'
- * numbers are never shown together.
- */
-function useJson<T>(url: string | null, resetKey: string): { data: T | null; loading: boolean; error: string | null } {
-  const [state, setState] = useState<{ data: T | null; loading: boolean; error: string | null; url: string | null }>({
-    data: null,
-    loading: false,
-    error: null,
-    url: null,
-  });
-  useEffect(() => {
-    setState({ data: null, loading: false, error: null, url: null });
-  }, [resetKey]);
-  useEffect(() => {
-    if (!url) return;
-    const ctrl = new AbortController();
-    setState((s) => ({ ...s, loading: true, error: null }));
-    fetch(url, { signal: ctrl.signal })
-      .then(async (res) => {
-        if (res.status === 401) {
-          window.location.href = "/login";
-          return;
-        }
-        const body = await res.json();
-        if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
-        setState({ data: body as T, loading: false, error: null, url });
-      })
-      .catch((e: Error) => {
-        if (e.name !== "AbortError") setState((s) => ({ ...s, loading: false, error: e.message }));
-      });
-    return () => ctrl.abort();
-  }, [url]);
-  return state;
 }
 
 export default function Dashboard({ logos }: { logos: Logos }) {
@@ -96,10 +63,15 @@ export default function Dashboard({ logos }: { logos: Logos }) {
     setCompany(c);
     setFilters([]);
   }, []);
+  // Pipeline and Website filters are different concepts: switching view clears them.
+  const changeView = useCallback((v: ViewKey) => {
+    setView(v);
+    setFilters([]);
+  }, []);
   const onFilter = useCallback((f: Filter) => setFilters((fs) => toggleFilter(fs, f)), []);
 
   const query = useMemo(() => {
-    if (!hydrated || view !== "pipeline") return null;
+    if (!hydrated) return null;
     if (range.preset === "custom" && (!range.from || !range.to)) return null;
     const p = new URLSearchParams(rangeToQuery(range));
     p.set("company", company);
@@ -107,8 +79,10 @@ export default function Dashboard({ logos }: { logos: Logos }) {
     return p.toString();
   }, [hydrated, view, company, range, filters]);
 
-  const pipeline = useJson<PipelineResponse>(query ? `/api/hubspot/pipeline?${query}` : null, company);
-  const contactsRaw = useJson<ContactsResponse>(query ? `/api/hubspot/contacts?${query}` : null, company);
+  const isPipeline = view === "pipeline";
+  const pipeline = useJson<PipelineResponse>(query && isPipeline ? `/api/hubspot/pipeline?${query}` : null, company);
+  const contactsRaw = useJson<ContactsResponse>(query && isPipeline ? `/api/hubspot/contacts?${query}` : null, company);
+  const website = useJson<WebsiteResponse>(query && !isPipeline ? `/api/ga4/website?${query}` : null, company);
   const contacts: ContactsData | null = useMemo(() => {
     if (!contactsRaw.data) return null;
     const { columns, data, ...rest } = contactsRaw.data;
@@ -124,13 +98,16 @@ export default function Dashboard({ logos }: { logos: Logos }) {
         company={company}
         view={view}
         range={range}
-        lastUpdated={view === "pipeline" ? (pipeline.data?.fetchedAt ?? null) : null}
+        lastUpdated={isPipeline ? (pipeline.data?.fetchedAt ?? null) : (website.data?.fetchedAt ?? null)}
         onCompany={changeCompany}
-        onView={setView}
+        onView={changeView}
         onRange={setRange}
       />
       <main className="main">
-        <section className={`top-area${pipeline.loading && pipeline.data ? " is-reloading" : ""}`} aria-label="KPIs and charts">
+        <section
+          className={`top-area${(isPipeline ? pipeline.loading && pipeline.data : website.loading && website.data) ? " is-reloading" : ""}`}
+          aria-label="KPIs and charts"
+        >
           <FilterBar filters={filters} onRemove={onFilter} onClear={() => setFilters([])} />
           {view === "pipeline" ? (
             <>
@@ -141,7 +118,11 @@ export default function Dashboard({ logos }: { logos: Logos }) {
               {pipeline.data && <PipelineTop data={pipeline.data} filters={filters} onFilter={onFilter} />}
             </>
           ) : (
-            <p className="placeholder">Website view (GA4) is built in Phase 4.</p>
+            <>
+              {website.error && <div className="error-box">Could not load Google Analytics data: {website.error}</div>}
+              {!website.data && website.loading && <p className="placeholder">Loading Google Analytics…</p>}
+              {website.data && <WebsiteTop data={website.data} filters={filters} onFilter={onFilter} />}
+            </>
           )}
         </section>
         <div className="divider" role="separator" />
@@ -153,7 +134,7 @@ export default function Dashboard({ logos }: { logos: Logos }) {
               <p className="placeholder">{contactsRaw.loading ? "Loading contacts…" : contactsRaw.error ? "No data." : ""}</p>
             )
           ) : (
-            <p className="placeholder">The 12-month trend chart is built in Phase 4.</p>
+            <WebsiteTrend company={company} filters={filters} onFilter={onFilter} />
           )}
         </section>
       </main>

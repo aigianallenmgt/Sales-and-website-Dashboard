@@ -10,7 +10,13 @@ export type FilterField =
   | "dealStage" // deal stage id
   | "dealType" // deal dealtype (internal value)
   | "list" // contact list id
-  | "accountStatus"; // "Active" | "Inactive"
+  | "accountStatus" // "Active" | "Inactive"
+  // Website view (GA4 dimensions)
+  | "page" // pagePath
+  | "device" // deviceCategory
+  | "browser" // browser
+  | "source" // sessionSource
+  | "country"; // country
 
 export const FILTER_FIELD_LABELS: Record<FilterField, string> = {
   company: "Company",
@@ -22,7 +28,23 @@ export const FILTER_FIELD_LABELS: Record<FilterField, string> = {
   dealType: "Deal type",
   list: "List",
   accountStatus: "Account status",
+  page: "Page",
+  device: "Device",
+  browser: "Browser",
+  source: "Source",
+  country: "Country",
 };
+
+/** Filter fields of the Website view, mapped to GA4 dimension API names. */
+export const WEBSITE_FIELDS = {
+  page: "pagePath",
+  device: "deviceCategory",
+  browser: "browser",
+  source: "sessionSource",
+  country: "country",
+} as const;
+export type WebsiteField = keyof typeof WEBSITE_FIELDS;
+export const isWebsiteField = (f: FilterField): f is WebsiteField => f in WEBSITE_FIELDS;
 
 export interface Filter {
   field: FilterField;
