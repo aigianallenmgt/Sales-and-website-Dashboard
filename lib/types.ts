@@ -1,4 +1,5 @@
 // Shapes shared by the API routes and the client.
+import type { FilterField } from "./filters";
 
 /** One row of the Pipeline-view contacts table. Only data belonging to the row. */
 export interface ContactRow {
@@ -60,4 +61,73 @@ export function encodeRows(rows: ContactRow[]): { columns: (keyof ContactRow)[];
 
 export function decodeRows(columns: (keyof ContactRow)[], data: unknown[][]): ContactRow[] {
   return data.map((arr) => Object.fromEntries(columns.map((c, j) => [c, arr[j]])) as unknown as ContactRow);
+}
+
+// ---------- Pipeline view (top area) ----------
+
+export interface BarItem {
+  value: string; // filter value ("" = none)
+  label: string;
+  count: number;
+  /** Optional secondary text, e.g. HubSpot list size. */
+  extra?: string;
+}
+
+export interface Block<T> {
+  data: T;
+  /** Active filter fields this block cannot honour → "Not affected by this filter". */
+  unaffected: FilterField[];
+}
+
+export interface Kpi {
+  value: number | null;
+  sub?: string;
+  unaffected: FilterField[];
+}
+
+export interface FunnelStage {
+  id: string;
+  label: string;
+  reached: number;
+  /** reached / reached of previous stage; null for the first stage. */
+  conversion: number | null;
+}
+
+export interface FunnelPipeline {
+  id: string;
+  label: string;
+  cohort: number; // deals created in range in this pipeline
+  stages: FunnelStage[];
+}
+
+export interface IndustryPerformance {
+  value: string;
+  label: string;
+  won: number;
+  lost: number;
+  winRate: number | null;
+  wonRevenue: number;
+}
+
+export interface PipelineResponse {
+  fetchedAt: string;
+  rangeFromMs: number;
+  rangeToMs: number;
+  kpis: {
+    weightedPipeline: Kpi;
+    openDealsValue: Kpi;
+    closedWonRevenue: Kpi;
+    companiesInPipeline: Kpi;
+    winRate: Kpi;
+    salesVelocityDays: Kpi;
+    avgDealNew: Kpi;
+    avgDealExisting: Kpi;
+  };
+  funnel: Block<FunnelPipeline[]>;
+  companiesByIndustry: Block<BarItem[]>;
+  contactsByLeadStatus: Block<BarItem[]>;
+  contactsByOwner: Block<BarItem[]>;
+  industryPerformance: Block<IndustryPerformance[]>;
+  lists: Block<BarItem[]>;
+  warnings: string[];
 }

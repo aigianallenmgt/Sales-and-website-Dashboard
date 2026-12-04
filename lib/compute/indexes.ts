@@ -12,6 +12,11 @@ export interface Indexes {
   emailsByContact: Map<string, HsEmail[]>;
   callsByContact: Map<string, HsCall[]>;
   openDealsByContact: Map<string, HsDeal[]>;
+  dealsByContact: Map<string, HsDeal[]>;
+  dealsByCompany: Map<string, HsDeal[]>;
+  /** Contacts whose Primary company is the key. */
+  contactsByPrimaryCompany: Map<string, HsContact[]>;
+  listsByContact: Map<string, string[]>;
   /** Companies that are "Active" (last 90 days from today). */
   activeCompanyIds: Set<string>;
   activeComputedAt: number;
@@ -58,10 +63,18 @@ export function getIndexes(s: Snapshot, now = Date.now()): Indexes {
   for (const c of s.calls) for (const cid of c.contactIds) push(callsByContact, cid, c);
 
   const openDealsByContact = new Map<string, HsDeal[]>();
+  const dealsByContact = new Map<string, HsDeal[]>();
+  const dealsByCompany = new Map<string, HsDeal[]>();
   for (const d of s.deals) {
+    for (const cid of d.contactIds) push(dealsByContact, cid, d);
+    for (const coid of d.companyIds) push(dealsByCompany, coid, d);
     if (!isOpenDeal(d, { stageById })) continue;
     for (const cid of d.contactIds) push(openDealsByContact, cid, d);
   }
+  const contactsByPrimaryCompany = new Map<string, HsContact[]>();
+  for (const c of s.contacts) if (c.primaryCompanyId) push(contactsByPrimaryCompany, c.primaryCompanyId, c);
+  const listsByContact = new Map<string, string[]>();
+  for (const l of s.lists ?? []) for (const id of l.memberIds) push(listsByContact, id, l.id);
 
   // Active account: >=1 associated contact who in the last 90 days (from today)
   // replied to an email or took part in a connected call.
@@ -85,6 +98,10 @@ export function getIndexes(s: Snapshot, now = Date.now()): Indexes {
     emailsByContact,
     callsByContact,
     openDealsByContact,
+    dealsByContact,
+    dealsByCompany,
+    contactsByPrimaryCompany,
+    listsByContact,
     activeCompanyIds,
     activeComputedAt: now,
   };

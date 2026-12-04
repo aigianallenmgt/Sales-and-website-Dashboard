@@ -6,8 +6,11 @@ import type { Snapshot } from "./model";
 import { buildSnapshot } from "./snapshot";
 
 export const CACHE_TTL_MS = 15 * 60 * 1000;
+/** Bump when the Snapshot shape changes so dev hot-reloads don't serve an old shape. */
+const SNAPSHOT_SCHEMA = 2;
 
 interface Entry {
+  schema?: number;
   snapshot?: Snapshot;
   loadedAt?: number;
   inflight?: Promise<Snapshot>;
@@ -18,7 +21,8 @@ const g = globalThis as unknown as { __hsCache?: Map<CompanyKey, Entry> };
 const store: Map<CompanyKey, Entry> = (g.__hsCache ??= new Map());
 
 export async function getSnapshot(company: CompanyKey, opts: { force?: boolean } = {}): Promise<Snapshot> {
-  const e = store.get(company) ?? {};
+  let e = store.get(company) ?? {};
+  if (e.schema !== SNAPSHOT_SCHEMA) e = { schema: SNAPSHOT_SCHEMA };
   store.set(company, e);
   const fresh = e.snapshot && e.loadedAt && Date.now() - e.loadedAt < CACHE_TTL_MS;
   if (fresh && !opts.force) return e.snapshot!;

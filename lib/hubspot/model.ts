@@ -81,6 +81,15 @@ export interface HsCall {
   contactIds: string[];
 }
 
+export interface HsList {
+  id: string;
+  name: string;
+  /** hs_list_size as reported by HubSpot. */
+  size: number | null;
+  processingType: string; // MANUAL | DYNAMIC | SNAPSHOT
+  memberIds: string[]; // contact ids
+}
+
 export interface Snapshot {
   company: string;
   fetchedAt: string;
@@ -100,6 +109,8 @@ export interface Snapshot {
   deals: HsDeal[];
   emails: HsEmail[];
   calls: HsCall[];
+  /** Contact lists (segments) with memberships. */
+  lists: HsList[];
   /** Notes about data that could not be loaded (missing scopes etc.). */
   warnings: string[];
 }

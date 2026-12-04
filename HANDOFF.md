@@ -16,8 +16,8 @@ against HubSpot. Full brief rules are restated in section 8.
 
 | Phase | Scope | Status |
 |---|---|---|
-| 1 | Login, 65/35 layout, header + filters, HubSpot connection, volume measurement, contacts table | **Built; waiting on email scope + user OK** |
-| 2 | Pipeline KPIs, charts, click-to-filter | Not started |
+| 1 | Login, 65/35 layout, header + filters, HubSpot connection, volume measurement, contacts table | **Done** (emails blocked by scope, see below) |
+| 2 | Pipeline KPIs, charts, click-to-filter | **Built; waiting on user OK** |
 | 3 | Activity per salesperson, Active/Inactive accounts | Not started |
 | 4 | Website view (GA4) | Not started |
 | 5 | Marketing email (optional) | Not started |
@@ -79,6 +79,46 @@ in-memory cache** (stale-while-revalidate), no Cron/Blob needed. Re-measure once
 - Contacts API payload is columnar (`columns` + `data`) to stay far below Vercel's 4.5 MB response cap
   (≈1.1 MB per account).
 
+### Phase 2 — Pipeline view (built 2026-12-04)
+- API `GET /api/hubspot/pipeline?company=&range=&f=` → `PipelineResponse` (`lib/types.ts`), computed in
+  `lib/compute/pipeline.ts`. UI: `components/PipelineTop.tsx` + `components/charts/*` (Panel, BarList, Funnel,
+  IndustryPerformance). Bars are HTML/CSS (clickable, colour + darker border, faded grey when a sibling is selected).
+- KPIs: Weighted pipeline (Σ amount × stage probability, open deals, current), Open deals value (current),
+  Closed-won revenue (won deals whose close date is in range), Companies in pipeline (distinct companies on open
+  deals; sub-line counts open deals with no company), Win rate (won / (won+lost) closed in range), Sales velocity
+  (avg days createdate → Closed Won, won in range), Avg deal size New Business / Existing Business (won in range;
+  untyped won deals counted in the sub-line). Active vs Inactive accounts KPI → Phase 3.
+- **Close date** = date the deal entered its current closed stage (dealstage history), fallback `closedate`.
+- **Stage history:** deals are listed with `propertiesWithHistory=dealstage` (page size 50); entry date per stage =
+  earliest history timestamp with that value; `hs_v2_date_entered_*` only fills gaps (NorthStar has none of those
+  calculated properties populated; GVL partially).
+- **Funnel:** per pipeline (selector, default = largest cohort). Cohort = deals *created in the range* in that
+  pipeline. Stages = open stages + won stage in display order (lost excluded). A deal "reached" a stage if it ever
+  entered it or any later stage (skipped stages count). Conversion = reached(i)/reached(i-1).
+- Charts: Companies by Industry (current), Contacts by Lead Status (dropdown order, then legacy, then "No Lead
+  Status"), Contacts by Owner (contact owner), Performance by Industry (deals closed in range grouped by the
+  industry of the deal's associated companies; deals with no company → "No company / industry"), Segment lists
+  (contact lists: members among filtered contacts + HubSpot `hs_list_size`; clickable → `list` filter via
+  memberships API).
+- **Filter mapping** (`lib/compute/entityFilters.ts`): each field maps onto contacts / companies / deals.
+  Companies take contact-only fields (Lead Status, Lifecycle, List) through contacts whose Primary company they
+  are. Deals honour stage, type, owner (deal owner), company/industry/account status (via associated companies);
+  Lead Status / Lifecycle / List are **not honoured** by deal blocks → they show "Not affected by this filter".
+  Each chart ignores filters on its own concept so siblings stay visible (faded).
+- Switching company clears filters and clears displayed data (no mixing while loading).
+- Cache is versioned (`SNAPSHOT_SCHEMA` in `lib/hubspot/cache.ts`) — bump it when the Snapshot shape changes.
+- Data notes: GVL has 2 deal pipelines; only 5/46 GVL deals and 50/204 NorthStar deals have an associated company,
+  13/46 and 51/204 have contacts. Amounts are formatted as USD (account currency not fetched).
+- Tested in browser on real data (both accounts): KPIs, all 6 panels, industry + lead-status filters combined,
+  faded siblings, "Not affected" notes, table follows filters, company switch clears filters, 65/35 split with no
+  page scroll at 1440×900, `next build` passes.
+
+### Still blocked
+- **Logged emails: still 403** on both accounts after the user added the scope (2026-12-04 00:30). HubSpot
+  requires one of `sales-email-read`, `crm.schemas.emails.read`, `crm.objects.emails.read`. The token value did
+  not change (expected for private apps), so the scope change was probably not saved/committed in the private app.
+  Until fixed: emails sent/replied = 0, Active accounts rely on connected calls only.
+
 ## 3. Architecture & file map
 
 ```
@@ -87,12 +127,15 @@ app/
   page.tsx                        server: detects logo files, renders <Dashboard/>
   login/page.tsx                  login form (client)
   api/auth/login|logout/route.ts  session cookie
-  api/hubspot/contacts/route.ts   (pending) table rows for company+range+filters
+  api/hubspot/contacts/route.ts   table rows (columnar) for company+range+filters
+  api/hubspot/pipeline/route.ts   Pipeline KPIs + charts
 components/
   Dashboard.tsx                   client state: company, view, range, filters; fetches data
   Header.tsx                      logos + three global filters
   FilterBar.tsx                   chips + Clear filters
   ContactsTable.tsx               virtualised sortable/searchable table
+  PipelineTop.tsx                 Pipeline KPIs + chart panels
+  charts/Panel.tsx, BarList.tsx, Funnel.tsx, IndustryPerformance.tsx
 lib/
   companies.ts                    company keys -> env var names
   session.ts                      JWT sign/verify, safeEqual
@@ -100,8 +143,14 @@ lib/
   filters.ts                      filter model, URL encoding, toggle
   types.ts                        API response shapes
   hubspot/client.ts               fetch wrapper: 90 req/10s, 6 concurrent, retry on 429/5xx
+  hubspot/snapshot.ts             full account download -> Snapshot; hubspot/model.ts types
+  hubspot/cache.ts                15-min in-memory cache (versioned); hubspot/mock.ts synthetic data
+  compute/indexes.ts              lookup maps + Active accounts; compute/entityFilters.ts filter mapping
+  compute/contacts.ts             table rows; compute/pipeline.ts KPIs/charts
+  format.ts                       number/currency formatting
 proxy.ts                          auth gate (Next 16 "proxy" = middleware)
-scripts/measure-volume.ts         (pending) record counts per object per account
+scripts/measure-volume.ts         record counts per object (+ --full download timing)
+scripts/inspect-pipeline.ts       dev helper: pipelines, stage-date coverage, deal types, lists
 public/logos/                     allen-mgt.*, gvl-poly.*, northstar.* (user supplies)
 ```
 

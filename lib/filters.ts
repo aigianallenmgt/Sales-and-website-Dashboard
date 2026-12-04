@@ -7,7 +7,9 @@ export type FilterField =
   | "leadStatus" // contact hs_lead_status (internal value)
   | "owner" // contact owner id
   | "lifecycle" // contact lifecyclestage (internal value)
-  | "dealStage" // stage id of an open deal associated with the contact
+  | "dealStage" // deal stage id
+  | "dealType" // deal dealtype (internal value)
+  | "list" // contact list id
   | "accountStatus"; // "Active" | "Inactive"
 
 export const FILTER_FIELD_LABELS: Record<FilterField, string> = {
@@ -17,6 +19,8 @@ export const FILTER_FIELD_LABELS: Record<FilterField, string> = {
   owner: "Owner",
   lifecycle: "Lifecycle stage",
   dealStage: "Deal stage",
+  dealType: "Deal type",
+  list: "List",
   accountStatus: "Account status",
 };
 

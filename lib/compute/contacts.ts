@@ -3,8 +3,9 @@
 // only activity counts/dates do.
 import type { Snapshot, HsContact } from "@/lib/hubspot/model";
 import type { ContactRow } from "@/lib/types";
-import { groupFilters, type Filter, type FilterField } from "@/lib/filters";
-import { DAY_MS, getIndexes, isReply, isSent, type Indexes } from "./indexes";
+import type { Filter } from "@/lib/filters";
+import { applyFilters, contactValues } from "./entityFilters";
+import { DAY_MS, getIndexes, isReply, isSent } from "./indexes";
 
 export const NO_PRIMARY_COMPANY = "No primary company recorded";
 
@@ -13,38 +14,8 @@ function label(map: Record<string, string>, v: string | null): string | null {
   return map[v] ?? v;
 }
 
-/** Value a contact has for a filter field ("" = empty). Arrays = any-of. */
-export function contactFilterValues(c: HsContact, field: FilterField, s: Snapshot, ix: Indexes): string[] {
-  const co = c.primaryCompanyId ? ix.companyById.get(c.primaryCompanyId) : undefined;
-  switch (field) {
-    case "company":
-      return [co ? co.id : ""];
-    case "industry":
-      return [co?.industry ?? ""];
-    case "leadStatus":
-      return [c.leadStatus ?? ""];
-    case "owner":
-      return [c.ownerId ?? ""];
-    case "lifecycle":
-      return [c.lifecycle ?? ""];
-    case "dealStage": {
-      const deals = ix.openDealsByContact.get(c.id) ?? [];
-      return deals.length ? deals.map((d) => d.stageId ?? "") : [""];
-    }
-    case "accountStatus":
-      return [co ? (ix.activeCompanyIds.has(co.id) ? "Active" : "Inactive") : ""];
-  }
-}
-
 export function filterContacts(s: Snapshot, filters: Pick<Filter, "field" | "value">[], ix = getIndexes(s)): HsContact[] {
-  const groups = groupFilters(filters);
-  if (groups.size === 0) return s.contacts;
-  return s.contacts.filter((c) => {
-    for (const [field, values] of groups) {
-      if (!contactFilterValues(c, field, s, ix).some((v) => values.has(v))) return false;
-    }
-    return true;
-  });
+  return applyFilters(s.contacts, contactValues(s, ix), filters).items;
 }
 
 export function computeContactRows(

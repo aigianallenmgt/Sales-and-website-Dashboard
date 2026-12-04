@@ -2,7 +2,7 @@
 // Read-only: GET list endpoints + POST batch/read for associations.
 import { hubspotToken, type CompanyKey } from "@/lib/companies";
 import { HubSpotClient, HubSpotError } from "./client";
-import type { CallOutcome, HsCall, HsCompany, HsContact, HsDeal, HsEmail, HsOwner, HsPipeline, Snapshot } from "./model";
+import type { CallOutcome, HsCall, HsCompany, HsContact, HsDeal, HsEmail, HsList, HsOwner, HsPipeline, Snapshot } from "./model";
 
 type Props = Record<string, string | null>;
 interface AssocRef {
@@ -12,6 +12,7 @@ interface AssocRef {
 interface CrmObject {
   id: string;
   properties: Props;
+  propertiesWithHistory?: Record<string, { value: string | null; timestamp: string }[]>;
   associations?: Record<string, { results: AssocRef[]; paging?: unknown }>;
 }
 interface ListPage {
@@ -37,12 +38,16 @@ export async function listAll(
   objectType: string,
   properties: string[],
   associations: string[] = [],
+  opts: { propertiesWithHistory?: string[] } = {},
 ): Promise<CrmObject[]> {
   const out: CrmObject[] = [];
   let after: string | undefined;
+  // Requesting history lowers HubSpot's per-page maximum (number not documented): use 50.
+  const limit = opts.propertiesWithHistory?.length ? "50" : "100";
   do {
-    const q = new URLSearchParams({ limit: "100", archived: "false" });
+    const q = new URLSearchParams({ limit, archived: "false" });
     if (properties.length) q.set("properties", properties.join(","));
+    if (opts.propertiesWithHistory?.length) q.set("propertiesWithHistory", opts.propertiesWithHistory.join(","));
     if (associations.length) q.set("associations", associations.join(","));
     if (after) q.set("after", after);
     const page = await hs.request<ListPage>(`/crm/v3/objects/${objectType}?${q}`);
@@ -232,6 +237,45 @@ async function fetchContactCompanyAssociations(
   return out;
 }
 
+/** Contact lists (objectTypeId 0-1) with sizes and member contact ids. Scope: crm.lists.read. */
+async function fetchContactLists(hs: HubSpotClient): Promise<HsList[]> {
+  type L = { listId: string; name: string; processingType: string; objectTypeId: string; additionalProperties?: Record<string, string> };
+  const lists: L[] = [];
+  let offset = 0;
+  for (;;) {
+    const r = await hs.request<{ lists: L[]; hasMore: boolean; offset: number }>(`/crm/v3/lists/search`, {
+      method: "POST",
+      body: { offset, count: 500, additionalProperties: ["hs_list_size"] },
+    });
+    lists.push(...r.lists);
+    if (!r.hasMore || r.lists.length === 0) break;
+    offset = r.offset;
+  }
+  const contactLists = lists.filter((l) => l.objectTypeId === "0-1");
+  return Promise.all(
+    contactLists.map(async (l) => {
+      const memberIds: string[] = [];
+      let after: string | undefined;
+      do {
+        const q = new URLSearchParams({ limit: "250" });
+        if (after) q.set("after", after);
+        const page = await hs.request<{ results: { recordId: string }[]; paging?: { next?: { after: string } } }>(
+          `/crm/v3/lists/${l.listId}/memberships?${q}`,
+        );
+        for (const m of page.results) memberIds.push(String(m.recordId));
+        after = page.paging?.next?.after;
+      } while (after);
+      return {
+        id: String(l.listId),
+        name: l.name,
+        size: num(l.additionalProperties?.hs_list_size),
+        processingType: l.processingType,
+        memberIds,
+      };
+    }),
+  );
+}
+
 export async function buildSnapshot(company: CompanyKey): Promise<Snapshot> {
   const started = Date.now();
   const hs = new HubSpotClient(hubspotToken(company));
@@ -255,7 +299,7 @@ export async function buildSnapshot(company: CompanyKey): Promise<Snapshot> {
   const stageIds = pipelines.flatMap((p) => p.stages.map((s) => s.id));
   const dateEnteredProps = stageIds.map((id) => `hs_v2_date_entered_${id}`);
 
-  const [rawContacts, rawCompanies, rawDeals, rawEmails, rawCalls] = await Promise.all([
+  const [rawContacts, rawCompanies, rawDeals, rawEmails, rawCalls, lists] = await Promise.all([
     listAll(hs, "contacts", ["firstname", "lastname", "email", "hubspot_owner_id", "hs_lead_status", "lifecyclestage", "createdate"]),
     listAll(hs, "companies", ["name", "industry", "hubspot_owner_id"]),
     listAll(
@@ -263,6 +307,7 @@ export async function buildSnapshot(company: CompanyKey): Promise<Snapshot> {
       "deals",
       ["dealname", "amount", "pipeline", "dealstage", "dealtype", "createdate", "closedate", "hubspot_owner_id", ...dateEnteredProps],
       ["contacts", "companies"],
+      { propertiesWithHistory: ["dealstage"] },
     ),
     optional(warnings, "Logged emails", [] as CrmObject[], () =>
       listAll(hs, "emails", ["hs_timestamp", "hs_email_direction", "hubspot_owner_id"], ["contacts"]),
@@ -270,6 +315,7 @@ export async function buildSnapshot(company: CompanyKey): Promise<Snapshot> {
     optional(warnings, "Logged calls", [] as CrmObject[], () =>
       listAll(hs, "calls", ["hs_timestamp", "hs_call_direction", "hs_call_disposition", "hubspot_owner_id"], ["contacts"]),
     ),
+    optional(warnings, "Contact lists", [] as HsList[], () => fetchContactLists(hs)),
   ]);
 
   // Canonicalise enum values to dropdown options; keep labels for legacy Lead Status values.
@@ -312,10 +358,17 @@ export async function buildSnapshot(company: CompanyKey): Promise<Snapshot> {
   }));
 
   const deals: HsDeal[] = rawDeals.map((d) => {
+    // Stage entry dates from the dealstage history (earliest time the deal had each stage);
+    // fall back to the hs_v2_date_entered_* calculated properties where history has no entry.
     const enteredStage: Record<string, string> = {};
+    for (const h of d.propertiesWithHistory?.dealstage ?? []) {
+      if (!h.value || !h.timestamp) continue;
+      const prev = enteredStage[h.value];
+      if (!prev || Date.parse(h.timestamp) < Date.parse(prev)) enteredStage[h.value] = h.timestamp;
+    }
     for (const id of stageIds) {
       const v = d.properties[`hs_v2_date_entered_${id}`];
-      if (v) enteredStage[id] = v;
+      if (v && !enteredStage[id]) enteredStage[id] = v;
     }
     return {
       id: d.id,
@@ -369,6 +422,7 @@ export async function buildSnapshot(company: CompanyKey): Promise<Snapshot> {
     deals,
     emails,
     calls,
+    lists,
     warnings,
   };
 }
