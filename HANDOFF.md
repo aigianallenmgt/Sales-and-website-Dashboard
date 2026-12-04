@@ -19,9 +19,9 @@ against HubSpot. Full brief rules are restated in section 8.
 | 1 | Login, 65/35 layout, header + filters, HubSpot connection, volume measurement, contacts table | **Done** (emails blocked by scope, see below) |
 | 2 | Pipeline KPIs, charts, click-to-filter | **Done** |
 | 3 | Activity per salesperson, Active/Inactive accounts | **Done** |
-| 4 | Website view (GA4) | **Done** (GVL GA4 access blocked, see below) |
-| 5 | Marketing email (optional) | **Built; waiting on user OK** |
-| 6 | README (Vercel, env vars, CNAME), final HANDOFF | Not started |
+| 4 | Website view (GA4) | **Done** |
+| 5 | Marketing email (optional) | **Done** |
+| 6 | README (Vercel, env vars, CNAME), final HANDOFF | **Done** (deployment itself is done by the user, see README) |
 
 ### Phase 1 — done so far
 - Next.js 16.5 App Router + TypeScript scaffold (no Tailwind; plain CSS in `app/globals.css`).
@@ -154,8 +154,11 @@ in-memory cache** (stale-while-revalidate), no Cron/Blob needed. Re-measure once
 - Dev helper: `npx tsx scripts/check-ga4.ts` tests access + dimension combinations for both properties.
 - Tested (NorthStar): KPIs, all charts, dual axis (Visits + Bounce rate), breakdown by Device, Desktop click
   filters top charts + trend, Mobile fades. `next build` passes.
-- **GVL Poly GA4: 403 "User does not have sufficient permissions"** → add the service account e-mail
-  (`…@allen-mgt-dashboard.iam.gserviceaccount.com`) as **Viewer** on the GVL property, or fix `GA4_PROPERTY_GVL`.
+- GVL Poly GA4 first returned 403 (service account not yet a Viewer). **Resolved**: access works for both properties
+  (re-checked 2026-12-04 with `scripts/check-ga4.ts`).
+- Both GA4 properties hold very little data (GVL: 4 visits in 30 days, pages `/`, `/agri-poly`,
+  `/settings/developer-tools`; NorthStar: 5). If the live websites get more traffic, check that `GA4_PROPERTY_*`
+  point to the production properties and that the GA4 tag is installed on the live sites.
 - NorthStar GA4 holds almost no data yet (4 sessions in 30 days, a single week with data in 12 months).
 
 ### Phase 5 — Marketing email (built 2026-12-04)
@@ -185,11 +188,26 @@ in-memory cache** (stale-while-revalidate), no Cron/Blob needed. Re-measure once
   emails and no campaigns → empty states.
 - Dev helper: `npx tsx scripts/inspect-marketing.ts` prints the stats keys of sent emails (GVL).
 
-### Still blocked
+### Phase 6 — README and deployment prep (2026-12-04)
+- `README.md`: local run, every env var, HubSpot private-app scopes, GA4 service-account setup, Vercel deployment
+  (dashboard and CLI), custom subdomain via CNAME, production notes.
+- `next.config.ts`: `outputFileTracingIncludes` adds `public/logos/**` to the `/` function bundle, because
+  `app/page.tsx` checks for logo files on disk at request time and `public/` is otherwise only on the CDN.
+  Verified in `.next/server/app/page.js.nft.json`.
+- Not done by me (needs the user's accounts): creating the Vercel project, entering env vars there, DNS record.
+  After the first deploy, check: login works, both companies load, Website view loads for NorthStar, logos show.
+
+### Still blocked (user side)
 - **Logged emails: still 403** on both accounts after the user added the scope (2026-12-04 00:30). HubSpot
   requires one of `sales-email-read`, `crm.schemas.emails.read`, `crm.objects.emails.read`. The token value did
   not change (expected for private apps), so the scope change was probably not saved/committed in the private app.
-  Re-checked after Phase 3: still 403 on both. Until fixed, email columns are omitted and Active accounts rely on connected calls only.
+  Re-checked after Phase 3 and again in Phase 6 (2026-12-04): still 403 on both ("This app hasn't been granted all
+  required scopes"). Until fixed, email columns are omitted and Active accounts rely on connected calls only.
+  Nothing to change in code: once the scope works, emails load on the next cache refresh (≤15 min).
+  Where to fix: HubSpot → **Development → Legacy apps** → app → Edit app → Scopes (private apps are now "legacy
+  apps"; creating new ones is disabled since Oct 2026; HubSpot's replacement is Service Keys, untested here).
+- **Vercel plan:** Vercel's Terms allow Hobby only for personal/non-commercial use → use **Pro** for this dashboard.
+- **Deployment:** no git remote and no Vercel project yet; the user does this (README sections 3 and 4).
 
 ## 3. Architecture & file map
 
@@ -264,8 +282,10 @@ See `.env.example`. Local values go in `.env.local` (git-ignored).
   status in the table are current state (not range dependent).
 
 ## 6. Known issues / decisions
-- Project lives in a OneDrive folder; `node_modules` and `.next` get synced by OneDrive. Harmless but slow;
-  pausing OneDrive sync while developing helps.
+- Project lives in a OneDrive folder; `node_modules` and `.next` get synced by OneDrive. Slow, and `next build`
+  can fail with `EPERM ... unlink .next/...` while the dev server runs or OneDrive holds files: stop the dev
+  server, delete `.next`, rebuild. Pausing OneDrive sync while developing helps. A git remote is not set up yet
+  (needed for Vercel's Git import).
 - **API versions:** code uses HubSpot legacy paths (`/crm/v3/...`, `/crm/v4/associations/...`,
   `/calling/v1/dispositions`). HubSpot's current version is date-based (`/crm/objects/2026-09/...`); legacy
   paths are supported until **September 2027**. Migrate before then (shapes mostly identical; verify).
@@ -294,7 +314,7 @@ emails), crm.objects.calls.read / crm.objects.emails.read if offered in the UI, 
 settings.users.read (Phase 3; verified working). Phase 5: marketing.email.read (or `content`),
 marketing.campaigns.read, marketing.campaigns.revenue.read (the three endpoints already return 200 on both accounts).
 
-## 7. Run & test locally
+## 7. Run & test locally (full guide: README.md)
 ```
 npm install
 copy .env.example .env.local   # then fill values
